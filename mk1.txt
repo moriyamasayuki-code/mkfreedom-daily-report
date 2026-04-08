@@ -1,0 +1,137 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>作業日報</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
+  <style>
+    body { font-family: sans-serif; margin: 20px; line-height: 1.6; }
+    .post { border: 1px solid #ddd; padding: 15px; margin: 15px 0; border-radius: 8px; }
+    img { max-width: 100%; margin: 10px 0; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>?? 作業日報</h1>
+  <div id="posts"></div>
+
+  <script>
+    const firebaseConfig = { /* ここにあなたのFirebase設定を貼り付け */ };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const storage = firebase.storage();
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const postId = urlParams.get('id');
+
+    async function loadPosts() {
+      let query = db.collection("reports").orderBy("date", "desc");
+      if (postId) query = query.where("shareId", "==", postId);
+
+      const snapshot = await query.get();
+      const container = document.getElementById('posts');
+      container.innerHTML = '';
+
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        let html = `<div class="post">
+          <h3>${data.title || '無題'}</h3>
+          <small>${new Date(data.date.seconds * 1000).toLocaleString('ja-JP')}</small>
+          <p>${data.content.replace(/\n/g, '<br>')}</p>`;
+
+        data.images.forEach(url => {
+          html += `<img src="${url}" alt="作業画像">`;
+        });
+
+        html += `</div>`;
+        container.innerHTML += html;
+      });
+    }
+
+    loadPosts();
+  </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>管理者画面</title>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-storage-compat.js"></script>
+  <style>
+    body { font-family: sans-serif; margin: 20px; }
+    input, textarea, button { padding: 10px; margin: 5px 0; width: 100%; max-width: 600px; }
+    img { max-width: 300px; margin: 5px; }
+  </style>
+</head>
+<body>
+  <h1>管理者画面</h1>
+  <div id="login">
+    <input type="email" id="email" placeholder="メールアドレス" value="admin@yourcompany.com"><br>
+    <input type="password" id="password" placeholder="パスワード"><br>
+    <button onclick="login()">ログイン</button>
+  </div>
+
+  <div id="adminPanel" style="display:none;">
+    <h2>新規投稿</h2>
+    <input type="text" id="title" placeholder="タイトル（例：2025/4/8 作業内容）"><br>
+    <textarea id="content" rows="8" placeholder="作業内容を記入"></textarea><br>
+    <input type="file" id="images" multiple accept="image/*"><br>
+    <button onclick="uploadPost()">投稿する</button>
+    <hr>
+    <button onclick="logout()">ログアウト</button>
+  </div>
+
+  <script>
+    const firebaseConfig = { /* ここにあなたのFirebase設定を貼り付け */ };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const storage = firebase.storage();
+    const auth = firebase.auth();
+
+    function login() {
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      auth.signInWithEmailAndPassword(email, password)
+        .then(() => {
+          document.getElementById('login').style.display = 'none';
+          document.getElementById('adminPanel').style.display = 'block';
+        })
+        .catch(err => alert("ログイン失敗: " + err.message));
+    }
+
+    async function uploadPost() {
+      const title = document.getElementById('title').value;
+      const content = document.getElementById('content').value;
+      const files = document.getElementById('images').files;
+
+      let imageUrls = [];
+      for (let file of files) {
+        const ref = storage.ref('images/' + Date.now() + '_' + file.name);
+        await ref.put(file);
+        const url = await ref.getDownloadURL();
+        imageUrls.push(url);
+      }
+
+      const shareId = Math.random().toString(36).substring(2, 10);
+
+      await db.collection("reports").add({
+        title,
+        content,
+        images: imageUrls,
+        date: firebase.firestore.FieldValue.serverTimestamp(),
+        shareId
+      });
+
+      alert(`投稿完了！\n共有URL: ${location.origin}/index.html?id=${shareId}`);
+    }
+
+    function logout() { auth.signOut(); location.reload(); }
+  </script>
+</body>
+</html>
